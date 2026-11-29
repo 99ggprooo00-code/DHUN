@@ -1,144 +1,74 @@
-# DHUN Web (`/app/`) — the browser build
+# DHUN Web (`/app/`)
 
-**Direction (2026-10-28):** DHUN is a free, open-source, cross-platform,
-**multi-source music client**; [PRD §1](../PRD.md#1-product-definition-and-source-of-truth)
-is authoritative. YouTube / YouTube Music is first implementation priority.
-This separate browser client currently uses **JioSaavn via unofficial community
-wrappers**, not the native YouTube path. Spotify is planned, not implemented,
-and deferred pending all technical/account/Premium/policy/legal/playback/privacy/
-licence/cost gates. Other sources require evidence; platform features may differ.
-No new backend, provider or paid service is adopted by documentation alignment.
+Documentation for the static browser client deployed at `/app/` (`app-web/`).
 
-This directory describes **DHUN in a browser**: the application at
-[`/app/`](https://99ggprooo00-code.github.io/DHUN/app/) and the static site that
-publishes it.
+> **Scope:** DHUN is a free, open-source, cross-platform, **multi-source** music client ([PRD §1](../PRD.md#1-product-definition-and-source-of-truth)). Native builds currently use YouTube / YouTube Music; this separate browser build reads **JioSaavn** via unofficial community wrappers (`saavn.dev`, `saavn.sumit.co`, `saavnx.vercel.app`). Spotify is planned and deferred pending technical, account, policy, legal, playback, privacy and cost review.
+>
+> **Status:** The UI, library and player pass Chromium checks in CI, but live deployed-origin audio playback and wrapper reliability remain unverified ([IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md)).
 
-It exists because the browser build fails differently from the native ones. On
-Android and Windows a broken player is visibly broken; in a browser it is very
-easy to draw a player that looks right and produces no sound. These documents
-describe the build that is actually in `app-web/` — not a plan for one, and not
-the one it replaced. `scripts/web_player_docs.py` fails when a module named here
-stops existing, when an evidence path does not resolve, or when this prose
-carries a claim the repository cannot back.
+## Overview
 
-> **Status: runs, and is not verified for release.** The interface, the library
-> and the player ship and are measured in Chromium on every pull request. Two
-> things are not proven and are named in
-> [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md): nobody has heard audio
-> from the deployed origin, and the catalogue it reads is a community-run
-> service with no support contract.
-
-## The build in one paragraph
-
-A static page — one HTML file, two stylesheets, ES modules, a manifest
-and a service worker — with **no runtime dependency, no build step that needs an
-install, no DHUN-operated server and no account**. The catalogue is JioSaavn,
-read through unofficial community wrappers at `saavn.dev`, `saavn.sumit.co` and
-`saavnx.vercel.app` with ordinary
-`fetch` from the visitor's own browser. Likes, playlists, history and settings
-are in IndexedDB, with the legacy `dhun.web.v3` localStorage key retained. When the catalogue does not
-answer, the app says so in the network's own words, keeps whatever it has, and
-falls back to a **labelled sample catalogue** whose rows carry no audio.
+`app-web/` is a zero-dependency static web app (HTML, CSS, ES modules, manifest and service worker) with no DHUN server and no user account. Likes, playlists, history and settings stay in browser IndexedDB (with `dhun.web.v3` localStorage fallback). When upstream wrappers fail, the app shows the exact host errors and falls back to a clearly marked silent sample catalogue.
 
 ## The priority order
 
-When two of these conflict, the higher one wins.
+1. **Honesty** — every control works or explains why it cannot; no fake playback or invented progress.
+2. **Real audio** — playback comes only from catalogue stream URLs via `<audio>`.
+3. **Zero backend cost** — static hosting only; requests go directly from the browser to the catalogue.
+4. **DHUN design** — dark-first frosted glass using shared app tokens.
+5. **Cross-device shell** — responsive mobile/desktop layout and keyboard shortcuts.
+6. **Polish** — visual and interaction refinement after the rules above hold.
 
-1. **Honesty.** Every control either does the thing or says plainly why it
-   cannot. No simulated results, no invented progress, no silent failure.
-2. **A real player.** Audio comes from a URL the catalogue returned, played by
-   an `<audio>` element whose own clock draws the progress bar.
-3. **No running cost and no DHUN server.** Static hosting only; the request goes
-   from the tab to the catalogue, never through anything this project operates.
-4. **The DHUN interface** — dark first, frosted glass, the app's own tokens.
-5. **A phone and a desktop are both first-class.** Same shell, same shortcuts.
-6. **Polish.**
+## Core rules and checks
 
-## The hard rules, and what enforces each one
-
-A rule that nothing checks is a rule that lasts until the next busy session.
-
-| Rule | Enforced by |
+| Rule | Checked by |
 |---|---|
-| **No running cost, no DHUN backend.** The only origins the page may reach are the catalogue and its CDN. | `app-web/src/index.html`'s CSP (`connect-src https://saavn.dev https://saavn.sumit.co https://saavnx.vercel.app https://*.saavncdn.com`); `scripts/test_app_web.py::ShipsNoThirdPartyRuntimeAsset`; `docs/decisions/ADR-008-browser-web-player-target.md` boundary 1 |
-| **No fake playback.** Progress is drawn from the media element's own clock; a "playing" state implies a media element that is actually playing. | `app-web/src/js/player.js` (queue and transport), `app-web/src/js/player-ui.js` (the clock), `app-web/tests/player.test.mjs` |
-| **No simulated catalogue.** Sample rows are labelled at the source *and* on screen, and carry no stream. | `app-web/src/js/demo.js`, `app-web/src/js/components.js` (`sourceBadge`, `notice`), `scripts/test_app_web.py::DoesNotSellWhatABrowserCannotDo` |
-| **Honest failures.** Timeout, offline, HTTP error and a row with no stream are distinct states that name what happened. | `app-web/src/js/api.js` (`SourceError`, `describeFailure`), `app-web/src/js/components.js` (`errorState`), `app-web/tests/api.test.mjs` |
-| **No browser error as the headline.** A failure leads with a sentence this build wrote; the browser's or the server's string follows, labelled "Technical detail". | `app-web/tests/api.test.mjs`; `app-web/tests/views.test.mjs` (rendered markup) |
-| **No promise the browser cannot keep.** No downloads, no offline audio, no equaliser, no lyrics, no sync. | `scripts/test_app_web.py::DoesNotSellWhatABrowserCannotDo` (source), `scripts/website_claims.py` (the site's copy) |
-| **The shell opens offline; the music does not.** Every module is in the worker's shell list. | `app-web/src/sw.js` (`SHELL`), `app-web/tools/build.mjs` (list checked against the real build), `website/tests/browser.mjs` (`/app/ offline`) |
-| **No secrets, no tracking.** No analytics, telemetry, crash-reporting or third-party script. | `scripts/test_repo_health.py`; `website_claims.py` telemetry rules over the shipped dependency graph |
-| **This page is not indexable and not framable.** | `noindex, nofollow` in `app-web/src/index.html`; the boot-time framing refusal in `app-web/src/js/main.js`; `scripts/test_app_web.py::IsARealWebAppNotAPreview` |
-| **Nothing is lost from the native project.** The web app is a second client, not a replacement. | No file under `shared/`, `app-android/` or `app-desktop/` is touched by web work; `.github/workflows/ci.yml` builds and tests all of them on every pull request |
+| Static only, no DHUN backend | CSP in `app-web/src/index.html`; `scripts/test_app_web.py`; `ADR-008` |
+| Real playback & honest errors | `app-web/src/js/player.js`, `api.js`; `app-web/tests/` |
+| Sample catalogue labelled & silent | `app-web/src/js/demo.js`, `components.js`; `scripts/test_app_web.py` |
+| Unsupported features stay absent (no downloads, no offline audio, no equalizer, no lyrics, no account sync) | `scripts/test_app_web.py`; `scripts/website_claims.py` |
+| Shell cached offline (not audio/API) | `app-web/src/sw.js`, `app-web/tools/build.mjs`; `website/tests/browser.mjs` |
+| No tracking, indexing or framing | `noindex, nofollow` + frame guard in `main.js`; `scripts/test_repo_health.py` |
 
-## Files in this directory
+## Documents
 
-| File | What it is |
+| Document | Topic |
 |---|---|
-| [README.md](README.md) | This page: what the build is, the rules that hold it, and the parity table below |
-| [PRD.md](PRD.md) | Product requirements: purpose, users, goals, functional requirements, non-goals, open questions |
-| [TRD.md](TRD.md) | Technical requirements: platform, Content Security Policy, network, storage, service worker, accessibility |
-| [APP-FLOW.md](APP-FLOW.md) | Routes, boot, the flows a visitor follows, failure paths, screen states |
-| [UI-UX-DESIGN.md](UI-UX-DESIGN.md) | The interface that exists: layout, tokens, components, motion, contrast, what the browser checks measure |
-| [DATA-SCHEMA.md](DATA-SCHEMA.md) | IndexedDB transactions, legacy migration, recovery, limits and the export file |
-| [PROVIDER-INTEGRATION.md](PROVIDER-INTEGRATION.md) | The catalogue origins, endpoints, failover, failure kinds, the sample catalogue, sources not in the build |
-| [PLAYBACK.md](PLAYBACK.md) | Player statuses, stream choice, queue and repeat and shuffle rules, failures, Media Session |
-| [SECURITY-PRIVACY.md](SECURITY-PRIVACY.md) | What leaves the browser, what is stored, framing, CSP, input handling, open policy questions |
-| [TESTING.md](TESTING.md) | Commands, the browser suite, the Python checks that cover the web build, the site workflow, what is not tested |
-| [RELEASE-DEPLOYMENT.md](RELEASE-DEPLOYMENT.md) | Version identifiers, the path to publication, rollback, hosting |
-| [RUNBOOK.md](RUNBOOK.md) | What to do when the catalogue, playback, storage, cache or a publish misbehaves |
-| [RESEARCH-REGISTER.md](RESEARCH-REGISTER.md) | Research that bears on the browser, verification records, and open research questions |
-| [DECISIONS-AND-CHANGES.md](DECISIONS-AND-CHANGES.md) | Decisions that shape the browser build, and dated changes to this set |
-| [USER-GUIDE.md](USER-GUIDE.md) | For a visitor: opening, the library, installing, keyboard, troubleshooting |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | How the modules fit together: boot, routing, the catalogue seam, the player, storage, the service worker |
-| [DEVELOPMENT-GUIDE.md](DEVELOPMENT-GUIDE.md) | How to run, build and test it; the conventions a change has to follow |
-| [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md) | What is verified, by what, and what is still unproven |
-| [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) | What is built, the known defects, and the proposed next steps in dependency order (not a schedule) |
-| [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md) | The limits a visitor can meet, in plain language |
+| [PRD.md](PRD.md) | Product goals, scope and non-goals |
+| [TRD.md](TRD.md) | Platform, CSP, storage, service worker and accessibility |
+| [APP-FLOW.md](APP-FLOW.md) | Boot, routing, user journeys and error states |
+| [UI-UX-DESIGN.md](UI-UX-DESIGN.md) | Layout, tokens, components, contrast and motion |
+| [DATA-SCHEMA.md](DATA-SCHEMA.md) | IndexedDB schema, legacy migration and JSON export/import |
+| [PROVIDER-INTEGRATION.md](PROVIDER-INTEGRATION.md) | JioSaavn wrappers, failover, errors and sample catalogue |
+| [PLAYBACK.md](PLAYBACK.md) | Queue, repeat/shuffle, stream picking and Media Session |
+| [SECURITY-PRIVACY.md](SECURITY-PRIVACY.md) | Network requests, local storage, CSP and framing rules |
+| [TESTING.md](TESTING.md) | JS tests, Python checks, Playwright suite and test gaps |
+| [RELEASE-DEPLOYMENT.md](RELEASE-DEPLOYMENT.md) | Versioning, GitHub Pages deployment (`/app/`) and rollback |
+| [RUNBOOK.md](RUNBOOK.md) | Troubleshooting catalogue, playback, storage and caching |
+| [RESEARCH-REGISTER.md](RESEARCH-REGISTER.md) | Browser research notes and verification links |
+| [DECISIONS-AND-CHANGES.md](DECISIONS-AND-CHANGES.md) | Browser design decisions and doc changelog |
+| [USER-GUIDE.md](USER-GUIDE.md) | End-user guide, shortcuts and troubleshooting |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Module map, boot flow and subsystems |
+| [DEVELOPMENT-GUIDE.md](DEVELOPMENT-GUIDE.md) | Running, building, testing and contributor rules |
+| [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md) | Verified checks vs unproven items |
+| [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) | Current state, known issues and next steps |
+| [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md) | Plain-language summary of current browser limits |
 
-### Parity with the native document set
+### Native documentation mapping
 
-The native app's documents live in [`docs/`](../README.md). Each one below is
-either mirrored here for the browser build or stated as not applicable. The docs
-gate checks that every file in the table above exists.
+See [`docs/README.md`](../README.md) for the native app docs:
 
-| Native document | Browser counterpart | Note |
-|---|---|---|
-| `docs/PRD.md` | [PRD.md](PRD.md) | |
-| `docs/TRD.md` | [TRD.md](TRD.md) | |
-| `docs/app-flow.md` | [APP-FLOW.md](APP-FLOW.md) | |
-| `docs/implementation-plan.md` | [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) | Not a schedule. |
-| `docs/ui-ux-design.md` | [UI-UX-DESIGN.md](UI-UX-DESIGN.md) | |
-| `docs/backend-schema.md` | [DATA-SCHEMA.md](DATA-SCHEMA.md) | The browser has no backend; its schema is the local document. |
-| `docs/INSTALL.md` | [USER-GUIDE.md](USER-GUIDE.md) | Opening the web app instead of installing a package. |
-| `docs/development/` | [DEVELOPMENT-GUIDE.md](DEVELOPMENT-GUIDE.md) | |
-| `docs/decisions/` | [DECISIONS-AND-CHANGES.md](DECISIONS-AND-CHANGES.md), and the shared ADRs in `docs/decisions/` | ADR-008 and ADR-010 apply to the browser build. |
-| `docs/research/` | [RESEARCH-REGISTER.md](RESEARCH-REGISTER.md) | |
-| `docs/verification/` | [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md) and the web records listed in the research register | The browser's evidence is the status table and the browser run. |
-| `docs/runbooks/` | [RUNBOOK.md](RUNBOOK.md) | The site's publishing runbook stays in `docs/runbooks/`. |
-| `docs/releases/` | [RELEASE-DEPLOYMENT.md](RELEASE-DEPLOYMENT.md) | The native release policy does not apply to the browser build. |
-| `docs/legal/` | [SECURITY-PRIVACY.md](SECURITY-PRIVACY.md) (engineering description only) | The in-app privacy and terms texts are in `app-web/src/js/data/web-legal.js`. No legal review exists. |
-| `docs/ux-audit.md` | Not mirrored yet | Needs a recorded browser run; listed in the implementation plan. |
-| `docs/METROLIST_PARITY.md` | Not applicable | Covers the native lyrics parity audit, not the browser. |
-| `docs/history/` | Not applicable | Historical records stay where they are. |
+- `docs/PRD.md` → [PRD.md](PRD.md) · `docs/TRD.md` → [TRD.md](TRD.md) · `docs/app-flow.md` → [APP-FLOW.md](APP-FLOW.md)
+- `docs/ui-ux-design.md` → [UI-UX-DESIGN.md](UI-UX-DESIGN.md) · `docs/implementation-plan.md` → [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md)
+- `docs/backend-schema.md` → [DATA-SCHEMA.md](DATA-SCHEMA.md) · `docs/INSTALL.md` → [USER-GUIDE.md](USER-GUIDE.md)
+- `docs/development/` → [DEVELOPMENT-GUIDE.md](DEVELOPMENT-GUIDE.md) · `docs/decisions/` → [DECISIONS-AND-CHANGES.md](DECISIONS-AND-CHANGES.md) (`ADR-008` & `ADR-010` apply)
+- `docs/research/` → [RESEARCH-REGISTER.md](RESEARCH-REGISTER.md) · `docs/verification/` → [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md)
+- `docs/runbooks/` → [RUNBOOK.md](RUNBOOK.md) · `docs/releases/` → [RELEASE-DEPLOYMENT.md](RELEASE-DEPLOYMENT.md)
+- `docs/legal/` → [SECURITY-PRIVACY.md](SECURITY-PRIVACY.md) (`app-web/src/js/data/web-legal.js` holds the in-app texts; not legally reviewed)
+- `docs/ux-audit.md` (not mirrored yet) · `docs/METROLIST_PARITY.md` & `docs/history/` (native-only)
 
-The site that publishes it is described in `.ai/WEBSITE_PLAN.md`; the record of
-what was measured under `/app/` is `docs/verification/` and the browser run's own
-annotations. The Android and Windows builds are documented in `docs/` and are
-**not** described here.
+## Deployment & shortcuts
 
-## Where it is deployed
+Deployed at `https://99ggprooo00-code.github.io/DHUN/app/` by the site workflow.
 
-`/app/` on the project's GitHub Pages site. The site workflow owns the Pages
-artifact and copies `app-web/dist/` into it, so the web app and the marketing
-site are published from one repository and one deploy, at one URL:
-`https://99ggprooo00-code.github.io/DHUN/app/`.
-
-## Keyboard
-
-`Space` play/pause · `N` / `P` next / previous · `→` / `←` seek five seconds ·
-`↑` / `↓` volume · `M` mute · `S` shuffle · `R` repeat · `/` search · `?` the
-shortcut sheet · `Esc` closes a sheet, then the player. Keys are never taken from
-a text field and never from a combination the browser owns
-(`app-web/src/js/shortcuts.js`, checked against the dispatcher by
-`app-web/tests/shortcuts.test.mjs`).
+**Keyboard:** `Space` play/pause · `N` / `P` next/previous · `→` / `←` seek 5s · `↑` / `↓` volume · `M` mute · `S` shuffle · `R` repeat · `/` search · `?` shortcuts · `Esc` close dialog/player.

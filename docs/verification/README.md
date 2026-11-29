@@ -1,5 +1,5 @@
-# docs/verification
-Per-phase on-hardware evidence: screenshots, logs, soak results.
-A phase without an entry here is not done (MASTER_PROMPT.md, AI rule 3).
+# Verification logs (`docs/verification/`)
 
-The current rolling channel is the public **DHUN beta** prerelease at tag `beta`. Dated records may mention the former private `test` channel, `test-release` workflow or `dhun-test*` assets; preserve those as historical evidence, not as current download or release instructions. Each new beta publication replaces the previous beta release/tag after its gates pass.
+Per-phase test, build, screenshot and hardware evidence. A phase without an entry here is incomplete.
+
+The rolling prerelease channel is **DHUN beta** (tag `beta`), replaced on each passing build. Older records mentioning the private `test` channel, `test-release` or `dhun-test*` are preserved as history, not current install instructions.
