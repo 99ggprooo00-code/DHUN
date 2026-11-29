@@ -32,19 +32,28 @@ import dev.dhun.player.equalizer.EqualizerBands
 import kotlinx.coroutines.flow.drop
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.zIndex
 import dev.dhun.core.AlwaysOnlineConnectivityMonitor
@@ -82,6 +91,7 @@ import dev.dhun.design.components.acrylicGlass
 import dev.dhun.design.components.lyricsVeil
 import dev.dhun.player.DhunPlayer
 import dev.dhun.player.equalizer.EqualizerSession
+import dev.dhun.player.visualizer.AudioSpectrumProvider
 import dev.dhun.presentation.browse.AlbumViewModel
 import dev.dhun.presentation.browse.ArtistViewModel
 import dev.dhun.presentation.browse.PlaylistViewModel
@@ -106,6 +116,7 @@ import dev.dhun.ui.player.FullPlayer
 import dev.dhun.ui.player.MiniPlayer
 import dev.dhun.ui.search.SearchScreen
 import dev.dhun.ui.settings.SettingsScreen
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
 // A positive layer keeps the immersive player above the rail, split panes and
@@ -173,6 +184,8 @@ fun DhunAppShell(
     connectivity: ConnectivityMonitor = AlwaysOnlineConnectivityMonitor,
     downloadManager: DownloadManager? = null,
     equalizerSession: EqualizerSession? = null,
+    audioSpectrumProvider: AudioSpectrumProvider? = null,
+    onRegisterDesktopKeyHandlers: ((preview: (KeyEvent) -> Boolean, bubble: (KeyEvent) -> Boolean) -> Unit)? = null,
     /**
      * This build's version/channel, read from build metadata by the platform
      * shell. About & Legal reports it, and the beta channel gates the internal
@@ -260,7 +273,18 @@ fun DhunAppShell(
     val countryCode by settingsVm.countryCode.collectAsState()
     val explicitContent by settingsVm.explicitContent.collectAsState()
     val preferredLyricsProvider by settingsVm.preferredProvider.collectAsState()
+    val seekStepSeconds by settingsVm.seekStepSeconds.collectAsState()
+    val visualizerEnabled by settingsVm.visualizerEnabled.collectAsState()
+    val visualizerSensitivity by settingsVm.visualizerSensitivity.collectAsState()
     val settingsLoaded by settingsVm.loaded.collectAsState()
+    LaunchedEffect(audioSpectrumProvider, visualizerSensitivity, visualizerEnabled, settingsLoaded) {
+        if (audioSpectrumProvider != null && settingsLoaded) {
+            audioSpectrumProvider.setSensitivity(visualizerSensitivity / 100f)
+            if (!visualizerEnabled) {
+                audioSpectrumProvider.reset()
+            }
+        }
+    }
     // Stored experiments are applied only in the beta channel. Public builds
     // render the original 50% appearance even after installing over a beta APK.
     LaunchedEffect(settingsLoaded, appInfo.isBetaRelease) {
@@ -294,26 +318,171 @@ fun DhunAppShell(
         track.albumId?.let { nav.push(DetailRoute.AlbumPage(it)) }
     }
 
+    var shortcutsDialogOpen by remember { mutableStateOf(false) }
+    var searchFocusSignal by remember { mutableIntStateOf(0) }
+    var openPlayerWithLyrics by remember { mutableStateOf(false) }
+    val lyricsShortcutEvents = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 4) }
+    var volumeBeforeMute by remember { mutableFloatStateOf(1f) }
+
     val textInputFocusRegistry = remember { TextInputFocusRegistry() }
+
+    val dispatchDesktopShortcut: (DesktopShortcutAction) -> Boolean = { action ->
+        when (action) {
+            DesktopShortcutAction.TOGGLE_PLAY -> {
+                playerViewModel.togglePlay()
+                true
+            }
+            DesktopShortcutAction.SEEK_BACK -> {
+                val stepMs = seekStepSeconds.coerceIn(5, 30) * 1000L
+                playerViewModel.seekTo((playerViewModel.positionMs.value - stepMs).coerceAtLeast(0L))
+                true
+            }
+            DesktopShortcutAction.SEEK_FORWARD -> {
+                val duration = playerViewModel.durationMs.value
+                if (duration > 0L) {
+                    val stepMs = seekStepSeconds.coerceIn(5, 30) * 1000L
+                    playerViewModel.seekTo((playerViewModel.positionMs.value + stepMs).coerceAtMost(duration))
+                    true
+                } else {
+                    false
+                }
+            }
+            DesktopShortcutAction.PREVIOUS_TRACK -> {
+                playerViewModel.previous()
+                true
+            }
+            DesktopShortcutAction.NEXT_TRACK -> {
+                playerViewModel.next()
+                true
+            }
+            DesktopShortcutAction.VOLUME_UP -> {
+                val next = (playerViewModel.volume.value + DesktopShortcutPolicy.VOLUME_STEP).coerceIn(0f, 1f)
+                if (next > 0.001f) volumeBeforeMute = next
+                playerViewModel.setVolume(next)
+                true
+            }
+            DesktopShortcutAction.VOLUME_DOWN -> {
+                val next = (playerViewModel.volume.value - DesktopShortcutPolicy.VOLUME_STEP).coerceIn(0f, 1f)
+                if (next > 0.001f) volumeBeforeMute = next
+                playerViewModel.setVolume(next)
+                true
+            }
+            DesktopShortcutAction.TOGGLE_MUTE -> {
+                val current = playerViewModel.volume.value
+                if (current > 0.001f) {
+                    volumeBeforeMute = current
+                    playerViewModel.setVolume(0f)
+                } else {
+                    playerViewModel.setVolume(volumeBeforeMute.takeIf { it > 0.05f } ?: 0.5f)
+                }
+                true
+            }
+            DesktopShortcutAction.TOGGLE_SHUFFLE -> {
+                playerViewModel.toggleShuffle()
+                true
+            }
+            DesktopShortcutAction.CYCLE_REPEAT -> {
+                playerViewModel.cycleRepeatMode()
+                true
+            }
+            DesktopShortcutAction.TOGGLE_LYRICS -> {
+                if (currentTrack != null) {
+                    if (nav.playerExpanded) {
+                        lyricsShortcutEvents.tryEmit(Unit)
+                    } else {
+                        openPlayerWithLyrics = true
+                        nav.playerExpanded = true
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            DesktopShortcutAction.TOGGLE_FULL_PLAYER -> {
+                if (nav.playerExpanded) {
+                    openPlayerWithLyrics = false
+                    nav.playerExpanded = false
+                    true
+                } else if (currentTrack != null) {
+                    openPlayerWithLyrics = false
+                    nav.playerExpanded = true
+                    true
+                } else {
+                    false
+                }
+            }
+            DesktopShortcutAction.FOCUS_SEARCH -> {
+                nav.playerExpanded = false
+                shortcutsDialogOpen = false
+                nav.selectTab(AppTab.SEARCH, keepDetailOnTabChange = false)
+                searchFocusSignal++
+                true
+            }
+            DesktopShortcutAction.NAVIGATE_BACK -> {
+                when {
+                    shortcutsDialogOpen -> shortcutsDialogOpen = false
+                    overflowTrack != null -> overflowTrack = null
+                    addToPlaylistTrack != null -> addToPlaylistTrack = null
+                    else -> nav.onBack()
+                }
+                true
+            }
+            DesktopShortcutAction.TOGGLE_SHORTCUTS_DIALOG -> {
+                shortcutsDialogOpen = !shortcutsDialogOpen
+                true
+            }
+        }
+    }
+
+    val handlePreviewKeyEvent: (KeyEvent) -> Boolean = { event ->
+        val modalOpen = shortcutsDialogOpen || overflowTrack != null || addToPlaylistTrack != null
+        val action = DesktopShortcutPolicy.resolvePreviewShortcut(
+            isDesktop = isDesktop,
+            isKeyDown = event.type == KeyEventType.KeyDown,
+            key = event.key,
+            utf16CodePoint = event.utf16CodePoint,
+            ctrlPressed = event.isCtrlPressed,
+            altPressed = event.isAltPressed,
+            metaPressed = event.isMetaPressed,
+            shiftPressed = event.isShiftPressed,
+            textInputFocused = textInputFocusRegistry.hasFocusedTextInput,
+        )
+        when {
+            action == null -> false
+            modalOpen && action != DesktopShortcutAction.TOGGLE_SHORTCUTS_DIALOG &&
+                action != DesktopShortcutAction.FOCUS_SEARCH -> false
+            else -> dispatchDesktopShortcut(action)
+        }
+    }
+
+    val handleBubbleKeyEvent: (KeyEvent) -> Boolean = { event ->
+        val modalOpen = shortcutsDialogOpen || overflowTrack != null || addToPlaylistTrack != null
+        val action = DesktopShortcutPolicy.resolveBubbleShortcut(
+            isDesktop = isDesktop,
+            isKeyDown = event.type == KeyEventType.KeyDown,
+            key = event.key,
+            ctrlPressed = event.isCtrlPressed,
+            altPressed = event.isAltPressed,
+            metaPressed = event.isMetaPressed,
+            textInputFocused = textInputFocusRegistry.hasFocusedTextInput,
+        )
+        when {
+            action == null -> false
+            modalOpen && action != DesktopShortcutAction.NAVIGATE_BACK -> false
+            else -> dispatchDesktopShortcut(action)
+        }
+    }
+
+    SideEffect {
+        onRegisterDesktopKeyHandlers?.invoke(handlePreviewKeyEvent, handleBubbleKeyEvent)
+    }
+
     CompositionLocalProvider(LocalTextInputFocusRegistry provides textInputFocusRegistry) {
         BoxWithConstraints(
             modifier = modifier
                 .fillMaxSize()
-                .onPreviewKeyEvent { event ->
-                    if (DesktopShortcutPolicy.shouldTogglePlaybackOnSpace(
-                            isDesktop = isDesktop,
-                            isKeyDown = event.type == KeyEventType.KeyDown,
-                            isSpace = event.key == Key.Spacebar,
-                            controlPressed = event.isCtrlPressed,
-                            textInputFocused = textInputFocusRegistry.hasFocusedTextInput,
-                        )
-                    ) {
-                        playerViewModel.togglePlay()
-                        true
-                    } else {
-                        false
-                    }
-                },
+                .onPreviewKeyEvent(handlePreviewKeyEvent)
+                .onKeyEvent(handleBubbleKeyEvent),
         ) {
         // ONE decision drives both large-screen affordances: [DhunShellLayout.of]
         // reuses the rail breakpoint token, so the rail and the intent to split
@@ -492,6 +661,13 @@ fun DhunAppShell(
                             lyricsRomanization = playerViewModel.lyricsRomanization,
                             isDesktop = isDesktop,
                             equalizerSession = equalizerSession,
+                            audioSpectrumProvider = audioSpectrumProvider,
+                            onOpenKeyboardShortcuts = if (isDesktop) {
+                                { shortcutsDialogOpen = true }
+                            } else {
+                                null
+                            },
+                            searchFocusSignal = searchFocusSignal,
                             onOpenSettings = { nav.push(DetailRoute.SettingsPage) },
                             appInfo = appInfo,
                         )
@@ -550,6 +726,13 @@ fun DhunAppShell(
                                 lyricsRomanization = playerViewModel.lyricsRomanization,
                                 isDesktop = isDesktop,
                                 equalizerSession = equalizerSession,
+                                audioSpectrumProvider = audioSpectrumProvider,
+                                onOpenKeyboardShortcuts = if (isDesktop) {
+                                    { shortcutsDialogOpen = true }
+                                } else {
+                                    null
+                                },
+                                searchFocusSignal = searchFocusSignal,
                                 onOpenSettings = { nav.push(DetailRoute.SettingsPage) },
                                 appInfo = appInfo,
                             )
@@ -570,6 +753,12 @@ fun DhunAppShell(
                                 lyricsRomanization = playerViewModel.lyricsRomanization,
                                 isDesktop = isDesktop,
                                 equalizerSession = equalizerSession,
+                                audioSpectrumProvider = audioSpectrumProvider,
+                                onOpenKeyboardShortcuts = if (isDesktop) {
+                                    { shortcutsDialogOpen = true }
+                                } else {
+                                    null
+                                },
                                 appInfo = appInfo,
                             )
                         },
@@ -614,7 +803,10 @@ fun DhunAppShell(
                     modifier = Modifier.fillMaxSize(),
                     viewModel = playerViewModel,
                     isDesktop = isDesktop,
-                    onCollapse = { nav.playerExpanded = false },
+                    onCollapse = {
+                        openPlayerWithLyrics = false
+                        nav.playerExpanded = false
+                    },
                     preferredLyricsProvider = preferredLyricsProvider,
                     onPreferredLyricsProviderChange = { id ->
                         settingsVm.setPreferredProvider(id) {
@@ -624,12 +816,19 @@ fun DhunAppShell(
                     onOverflowTrack = { overflowTrack = it },
                     favoriteIds = favoriteIds,
                     onToggleFavorite = { homeViewModel.toggleFavorite(it) },
+                    audioSpectrumProvider = audioSpectrumProvider,
+                    visualizerEnabled = visualizerEnabled,
+                    openWithLyrics = openPlayerWithLyrics,
+                    onOpenWithLyricsConsumed = { openPlayerWithLyrics = false },
+                    lyricsShortcutEvents = lyricsShortcutEvents,
                     onOpenArtist = { track ->
+                        openPlayerWithLyrics = false
                         nav.playerExpanded = false
                         nav.detailStack.clear()
                         openArtist(track)
                     },
                     onOpenAlbum = { track ->
+                        openPlayerWithLyrics = false
                         nav.playerExpanded = false
                         nav.detailStack.clear()
                         openAlbum(track)
@@ -722,6 +921,10 @@ fun DhunAppShell(
                     nav.push(DetailRoute.PlaylistPage(playlistId, isLocal = true))
                 },
             )
+        }
+
+        if (shortcutsDialogOpen) {
+            KeyboardShortcutsDialog(onDismiss = { shortcutsDialogOpen = false })
         }
         }
     }
@@ -898,6 +1101,9 @@ private fun ShellMasterPane(
     lyricsRomanization: dev.dhun.presentation.player.LyricsRomanizationController,
     isDesktop: Boolean,
     equalizerSession: EqualizerSession?,
+    audioSpectrumProvider: AudioSpectrumProvider?,
+    onOpenKeyboardShortcuts: (() -> Unit)?,
+    searchFocusSignal: Int,
     onOpenSettings: () -> Unit,
     appInfo: DhunAppInfo,
 ) {
@@ -916,6 +1122,7 @@ private fun ShellMasterPane(
             onOpenOffline = onOpenOffline,
             sleepTimerLabel = sleepTimerLabel,
             onCycleSleepTimer = onCycleSleepTimer,
+            searchFocusSignal = searchFocusSignal,
             onOpenSettings = onOpenSettings,
         )
         is DetailRoute.ArtistPage -> {
@@ -964,9 +1171,11 @@ private fun ShellMasterPane(
                 onBack = { nav.closeTop() },
                 isDesktop = isDesktop,
                 equalizerSession = equalizerSession,
+                audioSpectrumProvider = audioSpectrumProvider,
                 onOpenAboutLegal = { nav.push(DetailRoute.AboutLegalPage) },
                 showThemeCatalogue = appInfo.isBetaRelease,
                 onOpenThemeCatalogue = { nav.push(DetailRoute.ThemeCatalogPage) },
+                onOpenKeyboardShortcuts = onOpenKeyboardShortcuts,
             )
         }
         is DetailRoute.ThemeCatalogPage -> {
@@ -1026,6 +1235,8 @@ private fun ShellDetailPane(
     lyricsRomanization: dev.dhun.presentation.player.LyricsRomanizationController,
     isDesktop: Boolean,
     equalizerSession: EqualizerSession?,
+    audioSpectrumProvider: AudioSpectrumProvider?,
+    onOpenKeyboardShortcuts: (() -> Unit)?,
     appInfo: DhunAppInfo,
 ) {
     when (route) {
@@ -1075,9 +1286,11 @@ private fun ShellDetailPane(
                 onBack = { nav.popDetail() },
                 isDesktop = isDesktop,
                 equalizerSession = equalizerSession,
+                audioSpectrumProvider = audioSpectrumProvider,
                 onOpenAboutLegal = { nav.push(DetailRoute.AboutLegalPage) },
                 showThemeCatalogue = appInfo.isBetaRelease,
                 onOpenThemeCatalogue = { nav.push(DetailRoute.ThemeCatalogPage) },
+                onOpenKeyboardShortcuts = onOpenKeyboardShortcuts,
             )
         }
         is DetailRoute.ThemeCatalogPage -> {
@@ -1152,6 +1365,7 @@ private fun TabContent(
     onOpenOffline: () -> Unit = {},
     sleepTimerLabel: String? = null,
     onCycleSleepTimer: () -> Unit = {},
+    searchFocusSignal: Int = 0,
     onOpenSettings: () -> Unit = {},
 ) {
     when (tab) {
@@ -1181,6 +1395,7 @@ private fun TabContent(
                 onArtistClick = { onNavigate(DetailRoute.ArtistPage(it.id)) },
                 onTrackOverflow = onTrackOverflow,
                 downloadManager = downloadManager,
+                focusSignal = searchFocusSignal,
             )
         }
         AppTab.LIBRARY -> {

@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -44,6 +45,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -132,6 +134,7 @@ internal fun DhunSeekBar(
     var focused by remember { mutableStateOf(false) }
     val currentOnSeek by rememberUpdatedState(onSeek)
     val currentOnScrub by rememberUpdatedState(onScrubPositionChange)
+    val haptics = LocalHapticFeedback.current
     val effective = if (dragging) dragFraction else progress
     val effectiveMs = seekPositionAt(effective, durationMs) ?: 0L
     val barHeight by animateDpAsState(
@@ -213,7 +216,12 @@ internal fun DhunSeekBar(
                         },
                         onDragEnd = {
                             try {
-                                if (dragging) seekPositionAt(dragFraction, durationMs)?.let(currentOnSeek)
+                                if (dragging) {
+                                    seekPositionAt(dragFraction, durationMs)?.let { target ->
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        currentOnSeek(target)
+                                    }
+                                }
                             } finally {
                                 dragging = false
                                 currentOnScrub(null)

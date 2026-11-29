@@ -37,9 +37,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
 import dev.dhun.design.DhunAnimations
@@ -85,6 +87,7 @@ fun <T> ReorderableList(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
     val rowHeightPx = with(density) { rowHeight.toPx() }
 
     // Local visual copy with stable keys so LazyColumn item state (and the
@@ -147,6 +150,7 @@ fun <T> ReorderableList(
                                 dragGrabIndex = grabbed
                                 dragCurrentIndex = grabbed
                                 dragOffsetPx = 0f
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
                         },
                         onDrag = { change, dragAmount ->
@@ -159,6 +163,7 @@ fun <T> ReorderableList(
                             if (target != currentOfRow && currentOfRow >= 0) {
                                 rows.add(target, rows.removeAt(currentOfRow))
                                 dragCurrentIndex = target
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                         },
                         onDragEnd = { finishDrag(commit = true) },
@@ -230,6 +235,7 @@ fun <T> ReorderableList(
                                             scope.launch {
                                                 val threshold = rowWidthPx * 0.35f
                                                 if (rowWidthPx > 0 && swipeOffset.value < -threshold) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                     swipeOffset.animateTo(
                                                         -rowWidthPx,
                                                         tween(DhunAnimations.fast),

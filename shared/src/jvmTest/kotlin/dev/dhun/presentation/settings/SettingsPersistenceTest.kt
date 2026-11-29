@@ -744,4 +744,60 @@ class SettingsPersistenceTest {
             h.close()
         }
     }
+
+    @Test
+    fun visualizerSettingsLoadPersistClampAndRollBackCleanly(): Unit = runBlocking {
+        val d = data()
+        val h = Harness()
+        d.settings.putBoolean(SettingsKeys.VISUALIZER_ENABLED, false)
+        d.settings.putInt(SettingsKeys.VISUALIZER_SENSITIVITY, 999)
+        val vm = SettingsViewModel(GetSettingUseCase(d.settings), UpdateSettingUseCase(d.settings), h.scope)
+        try {
+            eventually { vm.loaded.value }
+            assertFalse(vm.visualizerEnabled.value)
+            assertEquals(SettingsKeys.VISUALIZER_SENSITIVITY_MAX, vm.visualizerSensitivity.value)
+
+            vm.setVisualizerEnabled(true)
+            eventually { d.settings.getBoolean(SettingsKeys.VISUALIZER_ENABLED, false) }
+            assertTrue(vm.visualizerEnabled.value)
+
+            // Previewing sensitivity updates UI state without hitting the DB until save.
+            vm.previewVisualizerSensitivity(10)
+            assertEquals(SettingsKeys.VISUALIZER_SENSITIVITY_MIN, vm.visualizerSensitivity.value)
+            assertEquals(999, d.settings.getInt(SettingsKeys.VISUALIZER_SENSITIVITY, -1))
+
+            vm.previewVisualizerSensitivity(155)
+            vm.saveVisualizerSensitivity()
+            eventually { d.settings.getInt(SettingsKeys.VISUALIZER_SENSITIVITY, -1) == 155 }
+
+            vm.reset()
+            eventually { vm.lastCompletedKey.value == SettingsViewModel.KEY_RESET }
+            assertEquals(SettingsKeys.VISUALIZER_ENABLED_DEFAULT, vm.visualizerEnabled.value)
+            assertEquals(SettingsKeys.VISUALIZER_SENSITIVITY_DEFAULT, vm.visualizerSensitivity.value)
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun aFailedVisualizerSensitivitySaveRollsBackToStoredValue(): Unit = runBlocking {
+        val d = data()
+        val h = Harness()
+        d.settings.putInt(SettingsKeys.VISUALIZER_SENSITIVITY, 130)
+        val readOnlySettings = readOnly(d.settings)
+        val vm = SettingsViewModel(GetSettingUseCase(readOnlySettings), UpdateSettingUseCase(readOnlySettings), h.scope)
+        try {
+            eventually { vm.loaded.value }
+            assertEquals(130, vm.visualizerSensitivity.value)
+
+            vm.previewVisualizerSensitivity(190)
+            assertEquals(190, vm.visualizerSensitivity.value)
+            vm.saveVisualizerSensitivity()
+            eventually { vm.maintenanceState.value.errorMessage != null }
+            assertEquals(130, vm.visualizerSensitivity.value)
+            assertEquals(130, d.settings.getInt(SettingsKeys.VISUALIZER_SENSITIVITY, -1))
+        } finally {
+            h.close()
+        }
+    }
 }

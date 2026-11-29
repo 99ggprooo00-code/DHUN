@@ -34,8 +34,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -97,7 +99,10 @@ fun MiniPlayer(
     var dragAccumPx by remember(track.id) { mutableFloatStateOf(0f) }
     val currentOnExpand by rememberUpdatedState(onExpand)
     val swipeThresholdPx = with(LocalDensity.current) { DhunSpacing.touchTarget.toPx() }
+    val haptics = LocalHapticFeedback.current
     val actionLabel = playbackActionLabel(state)
+    val busyLabel = playbackBusyLabel(state)
+    val timeText = miniPlayerTimeText(positionMs, durationMs)
 
     val miniContent: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -187,23 +192,46 @@ fun MiniPlayer(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.basicMarquee(),
                         )
+                        val subtitlePrefix = buildString {
+                            append(track.artistName)
+                            when {
+                                errorState != null -> append(" • Error — open details")
+                                state is PlaybackState.Paused -> append(" • Paused")
+                                else -> busyLabel?.let { append(" • $it") }
+                            }
+                        }
+                        val subtitleColor = when {
+                            errorState != null -> DhunColors.error
+                            busyLabel != null -> accent
+                            else -> DhunColors.textTertiary
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = subtitlePrefix,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (!showPrevious && errorState == null && busyLabel == null && timeText != null) {
+                                Text(
+                                    text = " • $timeText",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    color = DhunColors.textTertiary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    if (showPrevious && errorState == null && timeText != null) {
                         Text(
-                            text = buildString {
-                                append(track.artistName)
-                                when {
-                                    errorState != null -> append(" • Error — open details")
-                                    state is PlaybackState.Paused -> append(" • Paused")
-                                    else -> playbackBusyLabel(state)?.let { append(" • $it") }
-                                }
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = when {
-                                errorState != null -> DhunColors.error
-                                playbackBusyLabel(state) != null -> accent
-                                else -> DhunColors.textTertiary
-                            },
+                            text = timeText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = DhunColors.textSecondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (showPrevious) {
@@ -228,7 +256,10 @@ fun MiniPlayer(
                             .clip(DhunShapes.full)
                             .background(accent.copy(alpha = 0.22f))
                             .semantics { contentDescription = actionLabel }
-                            .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = viewModel::togglePlay),
+                            .clickable(role = Role.Button, onClickLabel = actionLabel) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.togglePlay()
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Crossfade(
@@ -280,3 +311,10 @@ fun MiniPlayer(
 
 internal fun shouldExpandMiniPlayer(dragPx: Float, thresholdPx: Float): Boolean =
     dragPx.isFinite() && thresholdPx.isFinite() && thresholdPx > 0f && dragPx <= -thresholdPx
+
+internal fun miniPlayerTimeText(positionMs: Long, durationMs: Long): String? =
+    if (durationMs > 0L) {
+        "${formatMs(positionMs.coerceIn(0L, durationMs), durationMs)} / ${formatMs(durationMs, durationMs)}"
+    } else {
+        null
+    }

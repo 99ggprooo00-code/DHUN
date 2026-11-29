@@ -68,6 +68,7 @@ import dev.dhun.design.components.dhunMouseDragScroll
 import dev.dhun.player.equalizer.EqualizerPresets
 import dev.dhun.player.equalizer.EqualizerSession
 import dev.dhun.player.equalizer.toUiModel
+import dev.dhun.player.visualizer.AudioSpectrumProvider
 import dev.dhun.presentation.settings.SettingsCategory
 import dev.dhun.presentation.player.LyricsRomanizationController
 import dev.dhun.ui.player.LyricsRomanizationControls
@@ -96,10 +97,12 @@ fun SettingsScreen(
     onBack: () -> Unit,
     isDesktop: Boolean,
     equalizerSession: EqualizerSession? = null,
+    audioSpectrumProvider: AudioSpectrumProvider? = null,
     modifier: Modifier = Modifier,
     onOpenAboutLegal: () -> Unit = {},
     showThemeCatalogue: Boolean = false,
     onOpenThemeCatalogue: () -> Unit = {},
+    onOpenKeyboardShortcuts: (() -> Unit)? = null,
     category: SettingsCategory? = null,
     onOpenCategory: (SettingsCategory) -> Unit = {},
     romanization: LyricsRomanizationController? = null,
@@ -244,6 +247,51 @@ fun SettingsScreen(
                 SettingsSwitchRow("Explicit content", "Allow explicit tracks in search, home and radio",
                     viewModel.explicitContent.collectAsState().value, viewModel::setExplicitContent)
             }
+            if (category == SettingsCategory.PLAYBACK && audioSpectrumProvider != null) SettingsGroup("Audio Visualizer") {
+                val visualizerEnabled by viewModel.visualizerEnabled.collectAsState()
+                val sensitivity by viewModel.visualizerSensitivity.collectAsState()
+                SettingsSwitchRow(
+                    "Audio visualizer",
+                    "Show live frequency bars over artwork while audio plays",
+                    visualizerEnabled,
+                    viewModel::setVisualizerEnabled,
+                )
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = DhunSpacing.screenPadding),
+                    verticalArrangement = Arrangement.spacedBy(DhunSpacing.xs),
+                ) {
+                    Text(
+                        text = "Visualizer sensitivity",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = DhunColors.textPrimary,
+                    )
+                    Text(
+                        text = "Adjust how strongly quiet or loud passages move the bars.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DhunColors.textSecondary,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        DhunSlider(
+                            value = sensitivity.toFloat(),
+                            onValueChange = { value ->
+                                val next = value.toInt().coerceIn(50, 200)
+                                viewModel.previewVisualizerSensitivity(next)
+                                audioSpectrumProvider.setSensitivity(next / 100f)
+                            },
+                            onValueChangeFinished = viewModel::saveVisualizerSensitivity,
+                            valueRange = 50f..200f,
+                            enabled = visualizerEnabled,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(DhunSpacing.sm))
+                        Text(
+                            text = "$sensitivity%",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DhunColors.textSecondary,
+                        )
+                    }
+                }
+            }
             if (category == SettingsCategory.PLAYBACK && equalizerSession != null) SettingsGroup("Equalizer & Sound Processing") {
                 EqualizerSection(equalizerSession)
             }
@@ -258,7 +306,7 @@ fun SettingsScreen(
                 SettingsNavigationRow("Privacy & Legal", "Review provider requests and on-device data", onOpenAboutLegal)
             }
             if (category == SettingsCategory.STORAGE) SettingsGroup("Storage, Cache & Data") {
-                CacheBudgetRow(viewModel)
+                CacheBudgetRow(viewModel, isDesktop = isDesktop)
                 if (viewModel.canClearAudioCache) {
                     SettingsNavigationRow(
                         "Clear audio cache",
@@ -278,6 +326,13 @@ fun SettingsScreen(
             if (category == SettingsCategory.DESKTOP && isDesktop) SettingsGroup("Desktop & Window Behavior") {
                 SettingsSwitchRow("Close to tray", "Keep music playing when closing the window",
                     viewModel.closeToTray.collectAsState().value, viewModel::setCloseToTray)
+                if (onOpenKeyboardShortcuts != null) {
+                    SettingsNavigationRow(
+                        "Keyboard shortcuts",
+                        "View playback, volume, and navigation keys (? or F1)",
+                        onOpenKeyboardShortcuts,
+                    )
+                }
                 SettingsNavigationRow("Reset window geometry", "Center at 1200 × 780", viewModel::resetWindowGeometry)
             }
             if (category == SettingsCategory.ABOUT) SettingsGroup("About, Privacy & Legal") {
@@ -714,7 +769,7 @@ private fun VisualTuningControls(viewModel: SettingsViewModel) {
 }
 
 @Composable
-private fun CacheBudgetRow(viewModel: SettingsViewModel) {
+private fun CacheBudgetRow(viewModel: SettingsViewModel, isDesktop: Boolean) {
     val selected by viewModel.cacheSizeMb.collectAsState()
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = DhunSpacing.screenPadding),
@@ -740,7 +795,11 @@ private fun CacheBudgetRow(viewModel: SettingsViewModel) {
             }
         }
         Text(
-            text = "Space reserved for streamed audio. Applies on next launch.",
+            text = if (isDesktop) {
+                "Space reserved for streamed audio. Applies immediately."
+            } else {
+                "Space reserved for streamed audio. Applies on next launch."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = DhunColors.textSecondary,
         )

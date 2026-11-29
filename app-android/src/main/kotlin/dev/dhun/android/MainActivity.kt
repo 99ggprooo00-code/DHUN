@@ -263,6 +263,10 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        val spectrumFeed = androidx.compose.runtime.remember {
+                            runCatching { koin.get<dev.dhun.android.visualizer.AndroidAudioSpectrumFeed>() }.getOrNull()
+                        }
+
                         DhunAppShell(
                             player = p,
                             homeViewModel = homeViewModel,
@@ -275,6 +279,7 @@ class MainActivity : ComponentActivity() {
                             connectivity = koin.get(),
                             downloadManager = koin.get(),
                             equalizerSession = koin.get(),
+                            audioSpectrumProvider = spectrumFeed,
                             appInfo = androidx.compose.runtime.remember { dhunAppInfo() },
                             clearAudioCache = { koin.get<dev.dhun.android.playback.DhunAudioSegmentCache>().clear() },
                             onCountryCodeChange = { koin.get<dev.dhun.innertube.InnerTubeClient>().setCountryCode(it) },
@@ -393,7 +398,10 @@ class MainActivity : ComponentActivity() {
                     Log.w(TAG, "download repo unavailable — offline playback disabled", t)
                     null
                 }
-                val local = PlaybackGraph.buildExoPlayer(applicationContext, cache, segments, downloads)
+                val spectrumFeed = runCatching {
+                    GlobalContext.get().get<dev.dhun.android.visualizer.AndroidAudioSpectrumFeed>()
+                }.getOrNull()
+                val local = PlaybackGraph.buildExoPlayer(applicationContext, cache, segments, downloads, spectrumFeed)
                 attach(AndroidDhunPlayer(local, activityScope, cache, AndroidMediaVolume(applicationContext)))
                 logLine("local player ready — audio will play; session controls degraded")
                 connectState.value = ConnectUi.Ready(
