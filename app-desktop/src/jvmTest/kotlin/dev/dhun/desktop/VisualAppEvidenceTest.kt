@@ -1675,6 +1675,7 @@ class VisualAppEvidenceTest {
                     isActive = true,
                 ),
             )
+            override fun setEnabled(enabled: Boolean) = Unit
             override fun setSensitivity(multiplier: Float) = Unit
             override fun reset() = Unit
         }

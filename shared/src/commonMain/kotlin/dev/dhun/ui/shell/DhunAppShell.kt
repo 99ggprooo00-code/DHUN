@@ -279,6 +279,7 @@ fun DhunAppShell(
     val settingsLoaded by settingsVm.loaded.collectAsState()
     LaunchedEffect(audioSpectrumProvider, visualizerSensitivity, visualizerEnabled, settingsLoaded) {
         if (audioSpectrumProvider != null && settingsLoaded) {
+            audioSpectrumProvider.setEnabled(visualizerEnabled)
             audioSpectrumProvider.setSensitivity(visualizerSensitivity / 100f)
             if (!visualizerEnabled) {
                 audioSpectrumProvider.reset()

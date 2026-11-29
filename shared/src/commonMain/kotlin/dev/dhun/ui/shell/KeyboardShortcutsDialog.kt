@@ -93,7 +93,7 @@ internal fun KeyboardShortcutsDialog(onDismiss: () -> Unit) {
                     modifier = Modifier
                         .size(DhunSpacing.dialogIconBadgeSize)
                         .clip(CircleShape)
-                        .background(DhunColors.surfaceBright),
+                        .background(DhunColors.surfaceElevated),
                     contentAlignment = Alignment.Center,
                 ) {
                     DhunIconView(

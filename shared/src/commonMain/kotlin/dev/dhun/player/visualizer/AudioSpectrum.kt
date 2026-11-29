@@ -36,6 +36,7 @@ interface AudioSpectrumProvider {
     val spectrum: StateFlow<AudioSpectrumSnapshot>
     fun setEnabled(enabled: Boolean)
     fun setSensitivity(sensitivity: Float)
+    fun reset()
 }
 
 /**

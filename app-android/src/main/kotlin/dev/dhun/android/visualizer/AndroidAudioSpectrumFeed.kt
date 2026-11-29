@@ -66,7 +66,7 @@ class AndroidAudioSpectrumFeed(
         reset()
     }
 
-    fun reset() {
+    override fun reset() {
         synchronized(lock) {
             analyzer.reset()
             lastEmitNs = 0L
