@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -85,6 +86,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -131,9 +133,13 @@ import dev.dhun.design.fullPlayerLayoutMode
 import dev.dhun.design.playerWideControlsWidth
 import dev.dhun.design.supportsRealtimeBlur
 import dev.dhun.design.usesCompactPlayerControls
+import dev.dhun.player.visualizer.AudioSpectrumProvider
+import dev.dhun.player.visualizer.AudioSpectrumSnapshot
 import dev.dhun.presentation.player.PlayerViewModel
 import dev.dhun.presentation.player.SkipDirection
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -215,6 +221,11 @@ fun FullPlayer(
     onOpenAlbum: (Track) -> Unit = {},
     favoriteIds: Set<String> = emptySet(),
     onToggleFavorite: (Track) -> Unit = {},
+    audioSpectrumProvider: AudioSpectrumProvider? = null,
+    visualizerEnabled: Boolean = true,
+    openWithLyrics: Boolean = false,
+    onOpenWithLyricsConsumed: () -> Unit = {},
+    lyricsShortcutEvents: Flow<Unit> = emptyFlow(),
 ) {
     val state by viewModel.state.collectAsState()
     val track by viewModel.currentTrack.collectAsState()
@@ -335,6 +346,28 @@ fun FullPlayer(
         lastPlainTab = tab
     }
     val panelTab = if (selectedTab == LYRICS_TAB_INDEX) lastPlainTab else selectedTab
+    val spectrumSnapshot by (
+        audioSpectrumProvider?.spectrum?.collectAsState()
+            ?: remember { mutableStateOf(AudioSpectrumSnapshot.Empty) }
+        )
+    val showVisualizer = audioSpectrumProvider != null && visualizerEnabled
+
+    LaunchedEffect(openWithLyrics) {
+        if (openWithLyrics) {
+            panelOpen = false
+            if (selectedTab != LYRICS_TAB_INDEX) {
+                val (tab, plainTab) = toggleLyricsDominant(selectedTab, lastPlainTab)
+                selectedTab = tab
+                lastPlainTab = plainTab
+            }
+            onOpenWithLyricsConsumed()
+        }
+    }
+    LaunchedEffect(lyricsShortcutEvents) {
+        lyricsShortcutEvents.collect {
+            onLyricsToggle()
+        }
+    }
 
     // One target, one progress, one travel distance. Every moving piece of the
     // transition — the sheet, the player composition rising away from it, and
@@ -568,6 +601,8 @@ fun FullPlayer(
                                         busyLabel = playbackBusyLabel(state),
                                         viewModel = viewModel,
                                         accent = accent,
+                                        spectrumSnapshot = spectrumSnapshot,
+                                        showVisualizer = showVisualizer,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .padding(
@@ -599,6 +634,8 @@ fun FullPlayer(
                                         busyLabel = playbackBusyLabel(state),
                                         viewModel = viewModel,
                                         accent = accent,
+                                        spectrumSnapshot = spectrumSnapshot,
+                                        showVisualizer = showVisualizer,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .padding(
@@ -706,6 +743,7 @@ private fun PlayerControlCluster(
 ) {
     val playbackError = state as? PlaybackState.Error
     val overflowMenu = playerOverflowMenu(lyricsDominant)
+    val haptics = LocalHapticFeedback.current
     val horizontalPadding = if (compact) DhunSpacing.md else DhunSpacing.xxl
     val bottomPadding = if (compact) DhunSpacing.xs else DhunSpacing.md
     val itemSpacing = if (compact) DhunSpacing.xs else DhunSpacing.sm
@@ -796,7 +834,12 @@ private fun PlayerControlCluster(
                     contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
                     enabled = t != null,
                     tint = if (isFavorite) accent else DhunColors.textPrimary,
-                    onClick = { t?.let(onToggleFavorite) },
+                    onClick = {
+                        t?.let {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleFavorite(it)
+                        }
+                    },
                 )
             }
         }
@@ -864,7 +907,10 @@ private fun PlayerControlCluster(
                     state = state,
                     enabled = current != null,
                     iconSize = metrics.playSize,
-                    onClick = viewModel::togglePlay,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        viewModel.togglePlay()
+                    },
                 )
                 key(current?.id, queueIndex, true) {
                     HoldTapTransportButton(
@@ -941,7 +987,10 @@ private fun PlayerControlCluster(
                     active = panelOpen,
                     enabled = current != null && actionRowVisible,
                     accent = accent,
-                    onClick = onQueueToggle,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onQueueToggle()
+                    },
                 )
                 ImmersiveIconAction(
                     icon = DhunIcon.Shuffle,
@@ -949,7 +998,10 @@ private fun PlayerControlCluster(
                     active = shuffleEnabled,
                     enabled = current != null && actionRowVisible,
                     accent = accent,
-                    onClick = { viewModel.toggleShuffle() },
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.toggleShuffle()
+                    },
                 )
                 ImmersiveIconAction(
                     icon = if (repeatMode == RepeatMode.ONE) DhunIcon.RepeatOne else DhunIcon.Repeat,
@@ -961,7 +1013,10 @@ private fun PlayerControlCluster(
                     active = repeatMode != RepeatMode.OFF,
                     enabled = current != null && actionRowVisible,
                     accent = accent,
-                    onClick = { viewModel.cycleRepeatMode() },
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.cycleRepeatMode()
+                    },
                 )
                 ImmersiveIconAction(
                     icon = DhunIcon.ClosedCaption,
@@ -969,7 +1024,10 @@ private fun PlayerControlCluster(
                     active = lyricsDominant,
                     enabled = current != null && actionRowVisible,
                     accent = accent,
-                    onClick = onLyricsToggle,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onLyricsToggle()
+                    },
                 )
             }
             if (!actionRowVisible) {
@@ -1081,6 +1139,8 @@ private fun PlayerArtworkStage(
     busyLabel: String?,
     viewModel: PlayerViewModel,
     accent: Color,
+    spectrumSnapshot: AudioSpectrumSnapshot,
+    showVisualizer: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.clipToBounds()) {
@@ -1094,6 +1154,15 @@ private fun PlayerArtworkStage(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(DhunSpacing.playerArtworkAnimationInset),
+        )
+        AudioVisualizerStrip(
+            spectrum = spectrumSnapshot,
+            accent = accent,
+            visible = showVisualizer && !lyricsDominant && busyLabel == null,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = DhunSpacing.xxl, vertical = DhunSpacing.sm),
         )
         LyricsCardOverlay(
             visible = lyricsDominant,

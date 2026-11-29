@@ -3,10 +3,13 @@ package dev.dhun.android.playback
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -14,8 +17,13 @@ import androidx.media3.datasource.FileDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import dev.dhun.android.visualizer.AndroidAudioSpectrumFeed
 import dev.dhun.download.DownloadRepository
 import dev.dhun.player.StreamRecoverySignal
 import java.io.File
@@ -162,11 +170,13 @@ object PlaybackGraph {
      * playback streams direct with no segment caching or offline replay.
      * Callers must try the cached build first and fall back here on throw.
      */
+    @OptIn(UnstableApi::class)
     fun buildExoPlayer(
         context: Context,
         streamCache: DhunStreamCache,
         audioCache: DhunAudioSegmentCache? = DhunAudioSegmentCache.get(context),
         downloads: DownloadRepository? = null,
+        spectrumFeed: AndroidAudioSpectrumFeed? = null,
     ): ExoPlayer {
         // Stall-heavy mobile carriers need more per-segment retries than the
         // default before a track is declared dead — throttled/shaped reads
@@ -197,10 +207,26 @@ object PlaybackGraph {
             )
             .build()
 
-        val player = ExoPlayer.Builder(
-            context,
-            mediaSourceFactory,
-        )
+        val builder = if (spectrumFeed != null) {
+            val renderersFactory = object : DefaultRenderersFactory(context) {
+                override fun buildAudioSink(
+                    context: Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean,
+                ): AudioSink {
+                    return DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessors(arrayOf(TeeAudioProcessor(spectrumFeed.bufferSink)))
+                        .build()
+                }
+            }
+            ExoPlayer.Builder(context, renderersFactory, mediaSourceFactory)
+        } else {
+            ExoPlayer.Builder(context, mediaSourceFactory)
+        }
+
+        val player = builder
             .setLoadControl(loadControl)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -258,6 +284,7 @@ object PlaybackGraph {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                spectrumFeed?.onPlaybackInactive()
                 // A failure inside the window means the track never stayed up:
                 // it keeps the failures it already had.
                 cancelBudgetReset()
@@ -301,6 +328,7 @@ object PlaybackGraph {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (!isPlaying) {
+                    spectrumFeed?.onPlaybackInactive()
                     cancelBudgetReset()
                     return
                 }
@@ -316,12 +344,18 @@ object PlaybackGraph {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
+                    spectrumFeed?.onPlaybackInactive()
                     StreamRecoverySignal.end()
                 } else if (playbackState == Player.STATE_IDLE && !recoveryPosted) {
+                    spectrumFeed?.onPlaybackInactive()
                     // IDLE fires right after onPlayerError too — only stand
                     // down when no recovery re-prepare is still queued.
                     StreamRecoverySignal.end()
                 }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                spectrumFeed?.reset()
             }
         })
         return player

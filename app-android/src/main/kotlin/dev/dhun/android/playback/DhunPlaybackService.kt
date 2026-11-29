@@ -18,6 +18,7 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.session.MediaStyleNotificationHelper
 import dev.dhun.android.R
 import dev.dhun.android.equalizer.AndroidEqualizerEngine
+import dev.dhun.android.visualizer.AndroidAudioSpectrumFeed
 import dev.dhun.android.widgets.DhunWidgetUpdater
 import dev.dhun.data.DataLayer
 import dev.dhun.download.DownloadRepository
@@ -51,6 +52,10 @@ class DhunPlaybackService : MediaSessionService() {
 
     private val downloads: DownloadRepository by lazy {
         GlobalContext.get().get<DataLayer>().downloads
+    }
+
+    private val spectrumFeed: AndroidAudioSpectrumFeed? by lazy {
+        runCatching { GlobalContext.get().get<AndroidAudioSpectrumFeed>() }.getOrNull()
     }
 
     /** Keeps the notification's title/artwork in step with the session. */
@@ -140,10 +145,10 @@ class DhunPlaybackService : MediaSessionService() {
         // throws, retrying with the same lazy would throw again, so the
         // outer onCreate catch is the backstop.
         val player = try {
-            PlaybackGraph.buildExoPlayer(this, streamCache, audioCache, downloads)
+            PlaybackGraph.buildExoPlayer(this, streamCache, audioCache, downloads, spectrumFeed)
         } catch (t: Throwable) {
             android.util.Log.e(TAG, "segment cache unusable — streaming without cache", t)
-            PlaybackGraph.buildExoPlayer(this, streamCache, null, downloads)
+            PlaybackGraph.buildExoPlayer(this, streamCache, null, downloads, spectrumFeed)
         }
         player.addListener(notificationUpdater)
         player.addListener(widgetSyncListener)
@@ -277,6 +282,7 @@ class DhunPlaybackService : MediaSessionService() {
         // player otherwise). The Koin engine re-binds lazily on the next
         // enabled apply; best-effort — audio shutdown must never throw.
         runCatching { GlobalContext.get().get<AndroidEqualizerEngine>().release() }
+        runCatching { spectrumFeed?.onPlaybackInactive() }
         super.onDestroy()
     }
 
