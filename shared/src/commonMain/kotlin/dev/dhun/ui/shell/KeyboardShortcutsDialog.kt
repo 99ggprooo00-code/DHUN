@@ -83,7 +83,7 @@ internal fun KeyboardShortcutsDialog(onDismiss: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = DhunSpacing.dialogBodyMaxHeight),
-            verticalArrangement = Arrangement.spacedBy(DhunSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(DhunSpacing.sm),
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(DhunSpacing.md),
@@ -122,10 +122,10 @@ internal fun KeyboardShortcutsDialog(onDismiss: () -> Unit) {
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(DhunSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(DhunSpacing.sm),
             ) {
                 SHORTCUT_GROUPS.forEach { group ->
-                    Column(verticalArrangement = Arrangement.spacedBy(DhunSpacing.sm)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(DhunSpacing.xs)) {
                         Text(
                             text = group.title,
                             style = MaterialTheme.typography.labelLarge,
@@ -157,7 +157,7 @@ internal fun KeyboardShortcutsDialog(onDismiss: () -> Unit) {
                                             BorderStroke(DhunSpacing.border, DhunColors.glassEdge),
                                             DhunShapes.small,
                                         )
-                                        .padding(horizontal = DhunSpacing.sm, vertical = DhunSpacing.xs),
+                                        .padding(horizontal = DhunSpacing.sm, vertical = DhunSpacing.iconStroke),
                                 )
                             }
                         }

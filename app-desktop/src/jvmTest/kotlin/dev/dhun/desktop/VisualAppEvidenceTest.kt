@@ -1708,6 +1708,7 @@ class VisualAppEvidenceTest {
                 onNodeWithText("Play or pause").assertIsDisplayed()
                 onNodeWithText("Mute or unmute").assertIsDisplayed()
                 onNodeWithText("Show keyboard shortcuts").assertIsDisplayed()
+                onNodeWithText("Quit DHUN").assertIsDisplayed()
                 captureUiImage(
                     "desktop-keyboard-shortcuts-dark.png",
                     renderCurrentFrame(this, 1200, 780),

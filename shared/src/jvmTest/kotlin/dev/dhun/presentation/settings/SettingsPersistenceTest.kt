@@ -755,7 +755,7 @@ class SettingsPersistenceTest {
         try {
             eventually { vm.loaded.value }
             assertFalse(vm.visualizerEnabled.value)
-            assertEquals(SettingsKeys.VISUALIZER_SENSITIVITY_MAX, vm.visualizerSensitivity.value)
+            assertEquals(SettingsViewModel.VISUALIZER_SENSITIVITY_MAX, vm.visualizerSensitivity.value)
 
             vm.setVisualizerEnabled(true)
             eventually { d.settings.getBoolean(SettingsKeys.VISUALIZER_ENABLED, false) }
@@ -763,7 +763,7 @@ class SettingsPersistenceTest {
 
             // Previewing sensitivity updates UI state without hitting the DB until save.
             vm.previewVisualizerSensitivity(10)
-            assertEquals(SettingsKeys.VISUALIZER_SENSITIVITY_MIN, vm.visualizerSensitivity.value)
+            assertEquals(SettingsViewModel.VISUALIZER_SENSITIVITY_MIN, vm.visualizerSensitivity.value)
             assertEquals(999, d.settings.getInt(SettingsKeys.VISUALIZER_SENSITIVITY, -1))
 
             vm.previewVisualizerSensitivity(155)

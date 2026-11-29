@@ -1162,7 +1162,7 @@ private fun PlayerArtworkStage(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = DhunSpacing.md, vertical = DhunSpacing.sm),
+                .padding(horizontal = DhunSpacing.xxl, vertical = DhunSpacing.sm),
         )
         LyricsCardOverlay(
             visible = lyricsDominant,
