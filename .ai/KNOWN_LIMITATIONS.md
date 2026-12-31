@@ -1,3 +1,23 @@
+# Native player polish, Android visualizer & desktop controls — 2026-11-29
+
+- **Android real-time audio visualizer:** `AndroidAudioSpectrumFeed` taps
+  ExoPlayer's decoded PCM stream via `TeeAudioProcessor.AudioBufferSink` without
+  requiring `RECORD_AUDIO`. Desktop (`vlcj`) currently leaves `audioSpectrumProvider`
+  null, so the Playback visualizer controls and visualizer strip stay hidden
+  rather than simulating motion.
+- **Audio crossfade omitted intentionally:** True crossfade requires dual concurrent
+  audio decoders per `docs/METROLIST_PARITY.md`; a fake single-player volume dip
+  is not shipped.
+- **Audio cache budget reactivity:** Desktop (`AudioFileCache.updateMaxBytes`)
+  applies budget updates and evicts immediately; Android Media3 `SimpleCache`
+  (`LeastRecentlyUsedCacheEvictor`) still initializes its cap on app start.
+- **Local verification status:** Python design/legal/product checks and web
+  checks run locally; JVM/Android/Desktop Gradle builds, Robolectric, and Skia
+  visual evidence run on GitHub Actions CI because no JDK/Android SDK is
+  installed in this workspace.
+
+---
+
 # Public beta evidence boundaries — 2026-11-01
 
 - Pull-request beta runs build and check packages but never publish. The first

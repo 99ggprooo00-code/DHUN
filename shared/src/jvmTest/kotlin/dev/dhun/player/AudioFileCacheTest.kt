@@ -219,4 +219,30 @@ class AudioFileCacheTest {
         val reloaded = cache(1000)
         assertFalse(reloaded.hasTemp("temp_stale___"))
     }
+
+    @Test
+    fun updateMaxBytesResizesBudgetAndEvictsOldestEntriesImmediately() {
+        body("u/1", 400)
+        body("u/2", 400)
+        body("u/3", 400)
+        val c = cache(1_500)
+        assertNotNull(c.download("aaaaaaaaaa1", "u/1"))
+        assertNotNull(c.download("aaaaaaaaaa2", "u/2"))
+        assertNotNull(c.download("aaaaaaaaaa3", "u/3"))
+        assertEquals(1_200L, c.totalBytes())
+
+        // Shrinking budget immediately evicts oldest entries down to the new cap.
+        c.updateMaxBytes(800L)
+        assertEquals(800L, c.maxBytes)
+        assertEquals(800L, c.totalBytes())
+        assertFalse(c.has("aaaaaaaaaa1"))
+        assertTrue(c.has("aaaaaaaaaa2"))
+        assertTrue(c.has("aaaaaaaaaa3"))
+
+        // Raising budget later allows previously oversized items to cache.
+        body("u/big", 1_100)
+        assertNull(c.download("bbbbbbbbbb1", "u/big", expectedBytes = 1_100L))
+        c.updateMaxBytes(2_000L)
+        assertNotNull(c.download("bbbbbbbbbb1", "u/big", expectedBytes = 1_100L))
+    }
 }

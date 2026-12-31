@@ -279,6 +279,12 @@ class SettingsViewModel(
     private val _recordListeningHistory = MutableStateFlow(SettingsKeys.RECORD_LISTENING_HISTORY_DEFAULT)
     val recordListeningHistory: StateFlow<Boolean> = _recordListeningHistory.asStateFlow()
 
+    private val _visualizerEnabled = MutableStateFlow(SettingsKeys.VISUALIZER_ENABLED_DEFAULT)
+    val visualizerEnabled: StateFlow<Boolean> = _visualizerEnabled.asStateFlow()
+
+    private val _visualizerSensitivity = MutableStateFlow(SettingsKeys.VISUALIZER_SENSITIVITY_DEFAULT)
+    val visualizerSensitivity: StateFlow<Int> = _visualizerSensitivity.asStateFlow()
+
     private val _loaded = MutableStateFlow(false)
     /** True once the persisted values have been read (flows hold defaults until then). */
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
@@ -377,6 +383,11 @@ class SettingsViewModel(
         val pauseOnMute = get.boolean(SettingsKeys.PAUSE_ON_MUTE_OR_ZERO_VOLUME, SettingsKeys.PAUSE_ON_MUTE_OR_ZERO_VOLUME_DEFAULT)
         val persistShuffleRepeat = get.boolean(SettingsKeys.PERSIST_SHUFFLE_REPEAT, SettingsKeys.PERSIST_SHUFFLE_REPEAT_DEFAULT)
         val recordListeningHistory = get.boolean(SettingsKeys.RECORD_LISTENING_HISTORY, SettingsKeys.RECORD_LISTENING_HISTORY_DEFAULT)
+        val visualizerEnabled = get.boolean(SettingsKeys.VISUALIZER_ENABLED, SettingsKeys.VISUALIZER_ENABLED_DEFAULT)
+        val visualizerSensitivity = get.int(
+            SettingsKeys.VISUALIZER_SENSITIVITY,
+            SettingsKeys.VISUALIZER_SENSITIVITY_DEFAULT,
+        ).coerceIn(VISUALIZER_SENSITIVITY_MIN, VISUALIZER_SENSITIVITY_MAX)
 
         // Commit — every read above succeeded, so this is one coherent snapshot.
         // The confirmed maps are rollback fallbacks only; they are replaced as
@@ -396,6 +407,7 @@ class SettingsViewModel(
             SettingsKeys.BACKDROP_BLUR to blur,
             SettingsKeys.BACKDROP_BRIGHTNESS to brightness,
             SettingsKeys.SEEK_STEP_SECONDS to seekStepSeconds,
+            SettingsKeys.VISUALIZER_SENSITIVITY to visualizerSensitivity,
         )
         confirmedBooleans.value = mapOf(
             SettingsKeys.RESUME_ON_LAUNCH to resumeOnLaunch,
@@ -408,6 +420,7 @@ class SettingsViewModel(
             SettingsKeys.PAUSE_ON_MUTE_OR_ZERO_VOLUME to pauseOnMute,
             SettingsKeys.PERSIST_SHUFFLE_REPEAT to persistShuffleRepeat,
             SettingsKeys.RECORD_LISTENING_HISTORY to recordListeningHistory,
+            SettingsKeys.VISUALIZER_ENABLED to visualizerEnabled,
         )
         confirmedTuning.value = tuning
         _themeId.value = themeId
@@ -433,6 +446,8 @@ class SettingsViewModel(
         _pauseOnMute.value = pauseOnMute
         _persistShuffleRepeat.value = persistShuffleRepeat
         _recordListeningHistory.value = recordListeningHistory
+        _visualizerEnabled.value = visualizerEnabled
+        _visualizerSensitivity.value = visualizerSensitivity
     }
 
     /**
@@ -726,6 +741,35 @@ class SettingsViewModel(
         }
     }
 
+    fun setVisualizerEnabled(enabled: Boolean) {
+        _visualizerEnabled.value = enabled
+        persistBoolean(SettingsKeys.VISUALIZER_ENABLED, SettingsKeys.VISUALIZER_ENABLED_DEFAULT, _visualizerEnabled) {
+            update.boolean(SettingsKeys.VISUALIZER_ENABLED, enabled)
+        }
+    }
+
+    fun previewVisualizerSensitivity(percent: Int) {
+        nextWriteGeneration(SettingsKeys.VISUALIZER_SENSITIVITY)
+        _visualizerSensitivity.value = percent.coerceIn(VISUALIZER_SENSITIVITY_MIN, VISUALIZER_SENSITIVITY_MAX)
+    }
+
+    fun saveVisualizerSensitivity() {
+        val value = _visualizerSensitivity.value.coerceIn(VISUALIZER_SENSITIVITY_MIN, VISUALIZER_SENSITIVITY_MAX)
+        persistInt(
+            key = SettingsKeys.VISUALIZER_SENSITIVITY,
+            default = SettingsKeys.VISUALIZER_SENSITIVITY_DEFAULT,
+            state = _visualizerSensitivity,
+            publish = { _visualizerSensitivity.value = it.coerceIn(VISUALIZER_SENSITIVITY_MIN, VISUALIZER_SENSITIVITY_MAX) },
+        ) {
+            update.int(SettingsKeys.VISUALIZER_SENSITIVITY, value)
+        }
+    }
+
+    fun setVisualizerSensitivity(percent: Int) {
+        previewVisualizerSensitivity(percent)
+        saveVisualizerSensitivity()
+    }
+
     /**
      * The one place that knows every documented default. Used by [reset], so a
      * new setting cannot be added to the load path and forgotten here.
@@ -755,6 +799,8 @@ class SettingsViewModel(
         _pauseOnMute.value = SettingsKeys.PAUSE_ON_MUTE_OR_ZERO_VOLUME_DEFAULT
         _persistShuffleRepeat.value = SettingsKeys.PERSIST_SHUFFLE_REPEAT_DEFAULT
         _recordListeningHistory.value = SettingsKeys.RECORD_LISTENING_HISTORY_DEFAULT
+        _visualizerEnabled.value = SettingsKeys.VISUALIZER_ENABLED_DEFAULT
+        _visualizerSensitivity.value = SettingsKeys.VISUALIZER_SENSITIVITY_DEFAULT
     }
 
     fun reset() {
@@ -805,6 +851,9 @@ class SettingsViewModel(
         const val PLAY_HISTORY_CLEAR_FAILED = "Could not clear the play history. Please try again."
         const val RESET_FAILED = "Could not reset every setting. Please try again."
         const val SETTINGS_LOAD_FAILED = "Could not read your saved settings, so DHUN is using its defaults."
+
+        const val VISUALIZER_SENSITIVITY_MIN = 50
+        const val VISUALIZER_SENSITIVITY_MAX = 200
 
         /**
          * The budget ladder offered by the UI. `0` is the documented

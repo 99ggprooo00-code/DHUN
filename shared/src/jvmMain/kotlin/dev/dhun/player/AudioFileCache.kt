@@ -34,7 +34,7 @@ import kotlin.concurrent.withLock
  */
 class AudioFileCache(
     val dir: File,
-    val maxBytes: Long,
+    maxBytes: Long,
     /**
      * Injectable network layer: `fetch(url, userAgent)`. The agent matters —
      * googlevideo rejects a byte read whose User-Agent differs from the
@@ -44,6 +44,10 @@ class AudioFileCache(
     private val fetch: (url: String, userAgent: String?) -> InputStream = ::openHttp,
 ) {
     private val lock = ReentrantLock()
+
+    @Volatile
+    var maxBytes: Long = maxBytes.coerceAtLeast(0L)
+        private set
 
     init {
         dir.mkdirs()
@@ -238,6 +242,14 @@ class AudioFileCache(
 
     /** Public eviction entry point (e.g. after the budget setting shrinks). */
     fun evictToBudget() = lock.withLock { evictLocked(keep = null) }
+
+    /** Updates the live size budget and immediately evicts older cached files beyond it. */
+    fun updateMaxBytes(newMaxBytes: Long) {
+        lock.withLock {
+            maxBytes = newMaxBytes.coerceAtLeast(0L)
+            evictLocked(keep = null)
+        }
+    }
 
     /* ---------------- internals ---------------- */
 

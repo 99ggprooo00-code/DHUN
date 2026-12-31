@@ -98,6 +98,8 @@ import dev.dhun.legal.DhunAppInfo
 import dev.dhun.lyrics.LyricsRepository
 import dev.dhun.lyrics.LyricsSource
 import dev.dhun.player.DhunPlayer
+import dev.dhun.player.visualizer.AudioSpectrumProvider
+import dev.dhun.player.visualizer.AudioSpectrumSnapshot
 import dev.dhun.presentation.home.HomeUiState
 import dev.dhun.presentation.home.HomeViewModel
 import dev.dhun.presentation.library.LibraryTab
@@ -1662,6 +1664,94 @@ class VisualAppEvidenceTest {
         }
     }
 
+    @Test
+    fun `miniplayer time, audio visualizer strip, settings gating, and keyboard shortcuts dialog render cleanly`() {
+        val fakeSpectrumProvider = object : AudioSpectrumProvider {
+            override val spectrum = MutableStateFlow(
+                AudioSpectrumSnapshot(
+                    bands = List(AudioSpectrumSnapshot.BAND_COUNT) { idx ->
+                        ((idx % 6) + 2) / 8f
+                    },
+                    isActive = true,
+                ),
+            )
+            override fun setEnabled(enabled: Boolean) = Unit
+            override fun setSensitivity(multiplier: Float) = Unit
+            override fun reset() = Unit
+        }
+
+        // 1. MiniPlayer timestamp & unsupported Settings hiding on desktop (audioSpectrumProvider = null)
+        withFixture(DhunThemeMode.DARK) { fixture ->
+            val nav = AppNavState().apply {
+                push(DetailRoute.SettingsCategoryPage(SettingsCategory.PLAYBACK))
+            }
+            runSkikoComposeUiTest(size = Size(1200f, 780f)) {
+                mainClock.autoAdvance = false
+                setContent { Shell(fixture, nav, DhunThemeMode.DARK, isDesktop = true) }
+                mainClock.advanceTimeBy(600)
+                onNodeWithText("1:02 / 6:07").assertIsDisplayed()
+                assertEquals(0, onAllNodes(hasText("Audio visualizer")).fetchSemanticsNodes().size)
+            }
+        }
+
+        // 2. Desktop Settings -> Keyboard shortcuts dialog opens and dismisses
+        withFixture(DhunThemeMode.DARK) { fixture ->
+            val nav = AppNavState().apply {
+                push(DetailRoute.SettingsCategoryPage(SettingsCategory.DESKTOP))
+            }
+            runSkikoComposeUiTest(size = Size(1200f, 780f)) {
+                mainClock.autoAdvance = false
+                setContent { Shell(fixture, nav, DhunThemeMode.DARK, isDesktop = true) }
+                mainClock.advanceTimeBy(600)
+                onNodeWithText("Keyboard shortcuts").assertIsDisplayed().performClick()
+                mainClock.advanceTimeBy(400)
+                onNodeWithText("Play or pause").assertIsDisplayed()
+                onNodeWithText("Mute or unmute").assertIsDisplayed()
+                onNodeWithText("Show keyboard shortcuts").assertIsDisplayed()
+                onNodeWithText("Quit DHUN").assertIsDisplayed()
+                captureUiImage(
+                    "desktop-keyboard-shortcuts-dark.png",
+                    renderCurrentFrame(this, 1200, 780),
+                )
+                onNodeWithText("Close").performClick()
+                mainClock.advanceTimeBy(300)
+                assertEquals(0, onAllNodes(hasText("Mute or unmute")).fetchSemanticsNodes().size)
+            }
+        }
+
+        // 3. Visualizer enabled in Playback settings & FullPlayer when provider is supplied
+        for (mode in listOf(DhunThemeMode.DARK, DhunThemeMode.LIGHT)) {
+            withFixture(mode) { fixture ->
+                val nav = AppNavState().apply {
+                    push(DetailRoute.SettingsCategoryPage(SettingsCategory.PLAYBACK))
+                }
+                runSkikoComposeUiTest(size = Size(412f, 915f)) {
+                    mainClock.autoAdvance = false
+                    setContent {
+                        Shell(
+                            fixture = fixture,
+                            nav = nav,
+                            mode = mode,
+                            isDesktop = false,
+                            audioSpectrumProvider = fakeSpectrumProvider,
+                        )
+                    }
+                    mainClock.advanceTimeBy(600)
+                    onNodeWithText("Audio visualizer").assertIsDisplayed()
+                    onNodeWithText("Visualizer sensitivity").assertIsDisplayed()
+                    onNodeWithText("1:02 / 6:07", substring = true).assertIsDisplayed()
+
+                    nav.playerExpanded = true
+                    mainClock.advanceTimeBy(600)
+                    captureUiImage(
+                        "player-visualizer-${mode.id}.png",
+                        renderCurrentFrame(this, 412, 915),
+                    )
+                }
+            }
+        }
+    }
+
     private fun captureSingleState(
         name: String,
         mode: DhunThemeMode,
@@ -1721,7 +1811,13 @@ class VisualAppEvidenceTest {
     }
 
     @Composable
-    private fun Shell(fixture: AppFixture, nav: AppNavState, mode: DhunThemeMode, isDesktop: Boolean) {
+    private fun Shell(
+        fixture: AppFixture,
+        nav: AppNavState,
+        mode: DhunThemeMode,
+        isDesktop: Boolean,
+        audioSpectrumProvider: AudioSpectrumProvider? = null,
+    ) {
         DhunTheme(mode = mode) {
             DhunAppShell(
                 player = fixture.player,
@@ -1735,6 +1831,7 @@ class VisualAppEvidenceTest {
                 libraryViewModel = fixture.library,
                 connectivity = fixture.connectivity,
                 downloadManager = fixture.downloadManager,
+                audioSpectrumProvider = audioSpectrumProvider,
                 appInfo = DhunAppInfo.Unknown,
                 clearAudioCache = { 2_700_000L },
             )

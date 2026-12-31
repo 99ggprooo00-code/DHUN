@@ -106,6 +106,12 @@ object SettingsKeys {
     const val PAUSE_ON_MUTE_OR_ZERO_VOLUME = "pause_on_mute_or_zero_volume"
     const val PAUSE_ON_MUTE_OR_ZERO_VOLUME_DEFAULT = false
 
+    const val VISUALIZER_ENABLED = "visualizer_enabled"
+    const val VISUALIZER_ENABLED_DEFAULT = true
+    /** Sensitivity percentage multiplier for live spectrum bars (50..200). */
+    const val VISUALIZER_SENSITIVITY = "visualizer_sensitivity"
+    const val VISUALIZER_SENSITIVITY_DEFAULT = 100
+
     const val EQUALIZER_ENABLED = "equalizer_enabled"
     const val EQUALIZER_PRESET = "equalizer_preset"
     const val EQUALIZER_PREAMP_DB = "equalizer_preamp_db"
@@ -123,6 +129,7 @@ object SettingsKeys {
         LYRICS_ROMANIZATION_ENABLED, LYRICS_ROMANIZATION_MODE,
         LYRICS_PREFER_SYNCED, LYRICS_AUTO_SCROLL, LYRICS_TEXT_SIZE, LYRICS_PREFERRED_PROVIDER,
         LYRICS_PROVIDER_ORDER, PERSIST_SHUFFLE_REPEAT, PAUSE_ON_MUTE_OR_ZERO_VOLUME,
+        VISUALIZER_ENABLED, VISUALIZER_SENSITIVITY,
         EQUALIZER_ENABLED, EQUALIZER_PRESET, EQUALIZER_PREAMP_DB, EQUALIZER_GAINS_DB,
     )
 }

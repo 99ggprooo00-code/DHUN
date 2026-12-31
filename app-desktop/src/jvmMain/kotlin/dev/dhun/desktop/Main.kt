@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
@@ -65,7 +66,6 @@ import dev.dhun.provider.MusicProvider
 import dev.dhun.provider.YouTubeMusicProvider
 import dev.dhun.legal.DhunAppInfo
 import dev.dhun.ui.shell.AppNavState
-import dev.dhun.ui.shell.AppTab
 import dev.dhun.ui.shell.DhunAppShell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -532,12 +532,12 @@ fun main(args: Array<String>) {
             }
 
             val nav = remember { AppNavState() }
+            val previewKeyHandler = remember { AtomicReference<(KeyEvent) -> Boolean>({ false }) }
+            val bubbleKeyHandler = remember { AtomicReference<(KeyEvent) -> Boolean>({ false }) }
 
             // Preferences are observed by the window composition; SQLite work
             // stays on the repository dispatcher and does not touch snapshots.
             val closeToTray by settings.observeString(SettingsKeys.CLOSE_TO_TRAY)
-                .collectAsState(initial = null)
-            val seekStep by settings.observeString(SettingsKeys.SEEK_STEP_SECONDS)
                 .collectAsState(initial = null)
             // ---- main window ------------------------------------------------------- //
             Window(
@@ -551,52 +551,16 @@ fun main(args: Array<String>) {
                 },
                 state = mainState,
                 title = "DHUN",
-                // Window-scope commands run after child dispatch. The Space
-                // play/pause shortcut lives in DhunAppShell's preview handler,
-                // where editable-field focus is tracked explicitly.
+                onPreviewKeyEvent = { event ->
+                    previewKeyHandler.get()?.invoke(event) ?: false
+                },
                 onKeyEvent = { event ->
-                    if (event.type != KeyEventType.KeyDown) return@Window false
                     when {
-                        // Desktop has no system back: Escape is the shared
-                        // back contract (collapse player → pop page → prev tab).
-                        event.key == Key.Escape -> {
-                            nav.onBack()
-                            true
-                        }
-                        event.isCtrlPressed && event.key == Key.Q -> {
+                        event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.Q -> {
                             quit()
                             true
                         }
-                        event.isCtrlPressed && event.key == Key.F -> {
-                            nav.selectTab(AppTab.SEARCH, keepDetailOnTabChange = false)
-                            true
-                        }
-                        event.isCtrlPressed && event.key == Key.DirectionLeft -> {
-                            playerViewModel.previous()
-                            true
-                        }
-                        event.isCtrlPressed && event.key == Key.DirectionRight -> {
-                            playerViewModel.next()
-                            true
-                        }
-                        event.key == Key.DirectionLeft -> {
-                            playerViewModel.seekTo(
-                                (playerViewModel.positionMs.value - ((seekStep?.toIntOrNull()?.takeIf { it in listOf(5, 10, 15, 30) } ?: 5) * 1000L)).coerceAtLeast(0L),
-                            )
-                            true
-                        }
-                        event.key == Key.DirectionRight -> {
-                            val duration = playerViewModel.durationMs.value
-                            if (duration > 0) {
-                                playerViewModel.seekTo(
-                                    (playerViewModel.positionMs.value + ((seekStep?.toIntOrNull()?.takeIf { it in listOf(5, 10, 15, 30) } ?: 5) * 1000L)).coerceAtMost(duration),
-                                )
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                        else -> false
+                        else -> bubbleKeyHandler.get()?.invoke(event) ?: false
                     }
                 },
             ) {
@@ -619,6 +583,10 @@ fun main(args: Array<String>) {
                         connectivity = koin.get(),
                         downloadManager = koin.get(),
                         equalizerSession = player.equalizer,
+                        onRegisterDesktopKeyHandlers = { preview, bubble ->
+                            previewKeyHandler.set(preview)
+                            bubbleKeyHandler.set(bubble)
+                        },
                         appInfo = remember { desktopAppInfo() },
                         onCountryCodeChange = { koin.get<InnerTubeClient>().setCountryCode(it) },
                         clearAudioCache = {
@@ -720,7 +688,7 @@ private val desktopModule = module {
     // Phase 14 bounded audio cache (desktop): whole-track files under
     // DhunUserDirs (packaged = <installDir>/userdata/cache/audio so MSI
     // uninstall removes them; unpackaged = OS user-data dir). Budget from
-    // CACHE_SIZE_MB (applied at start).
+    // CACHE_SIZE_MB (applied at start and live when Settings changes).
     single {
         val settings = get<DataLayer>().settings
         val mb = runBlocking {
@@ -730,7 +698,15 @@ private val desktopModule = module {
         AudioFileCache(
             dir = AudioFileCache.defaultDir(DatabaseDriverFactory.defaultFile().parentFile),
             maxBytes = AudioCacheBudget.bytesForMb(mb),
-        ).also { it.evictToBudget() }
+        ).also { cache ->
+            cache.evictToBudget()
+            get<CoroutineScope>().launch(Dispatchers.IO) {
+                settings.observeString(SettingsKeys.CACHE_SIZE_MB).collect { raw ->
+                    val resolvedMb = raw?.toIntOrNull() ?: SettingsKeys.CACHE_SIZE_MB_DEFAULT
+                    cache.updateMaxBytes(AudioCacheBudget.bytesForMb(resolvedMb))
+                }
+            }
+        }
     }
     single { DesktopDhunPlayer(provider = get(), scope = get(), audioCache = get()) }
     // Phase 14: connectivity signal for the shared offline banner (5s poll).

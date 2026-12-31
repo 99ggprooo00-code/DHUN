@@ -27,6 +27,7 @@ import dev.dhun.innertube.InnerTubeClient
 import dev.dhun.player.AudioCacheBudget
 import dev.dhun.android.equalizer.AndroidAudioSession
 import dev.dhun.android.equalizer.AndroidEqualizerEngine
+import dev.dhun.android.visualizer.AndroidAudioSpectrumFeed
 import dev.dhun.player.equalizer.EqualizerSession
 import dev.dhun.presentation.home.HomeViewModel
 import dev.dhun.presentation.search.SearchViewModel
@@ -202,4 +203,7 @@ val appModule = module {
     // so the service can release the native effect on destroy.
     single { AndroidEqualizerEngine(sessionId = { AndroidAudioSession.sessionId }) }
     single { EqualizerSession(engine = get<AndroidEqualizerEngine>()) }
+
+    // Real-time decoded PCM spectrum feed via ExoPlayer TeeAudioProcessor (no RECORD_AUDIO).
+    single { AndroidAudioSpectrumFeed() }
 }

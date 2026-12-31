@@ -33,6 +33,8 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 
@@ -78,6 +80,7 @@ fun SearchScreen(
     onArtistClick: (Artist) -> Unit = {},
     onTrackOverflow: (Track) -> Unit = {},
     downloadManager: DownloadManager? = null,
+    focusSignal: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val query by viewModel.query.collectAsState()
@@ -113,6 +116,7 @@ fun SearchScreen(
             onQueryChange = viewModel::onQueryChange,
             onSearchSubmit = viewModel::onSearchSubmitted,
             onClear = viewModel::clearQuery,
+            focusSignal = focusSignal,
         )
 
         // Filter Chips Row
@@ -183,7 +187,12 @@ private fun SearchBarSection(
     onQueryChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
     onClear: () -> Unit,
+    focusSignal: Int,
 ) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(focusSignal) {
+        if (focusSignal > 0) runCatching { focusRequester.requestFocus() }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -230,7 +239,7 @@ private fun SearchBarSection(
                     false
                 }
             },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).focusRequester(focusRequester),
         )
         if (query.isNotBlank()) {
             DhunTextButton(onClick = onSearchSubmit) {

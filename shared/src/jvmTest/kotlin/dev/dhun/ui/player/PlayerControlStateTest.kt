@@ -85,4 +85,14 @@ class PlayerControlStateTest {
         assertEquals(DhunSpacing.xs, metrics.horizontalPadding)
         assertEquals(DhunSpacing.touchTarget * 2 + DhunSpacing.transportTarget + DhunSpacing.xs * 2, metrics.minimumWidth)
     }
+
+    @Test
+    fun miniPlayerTimeTextFormatsValidDurationsAndHidesInvalidOnes() {
+        assertNull(miniPlayerTimeText(0L, 0L))
+        assertNull(miniPlayerTimeText(15_000L, -100L))
+        assertEquals("1:02 / 6:07", miniPlayerTimeText(62_000L, 367_000L))
+        assertEquals("0:00 / 3:45", miniPlayerTimeText(-5_000L, 225_000L))
+        assertEquals("3:45 / 3:45", miniPlayerTimeText(500_000L, 225_000L))
+        assertEquals("1:05:00 / 2:00:00", miniPlayerTimeText(3_900_000L, 7_200_000L))
+    }
 }
