@@ -33,7 +33,8 @@ class ApkWorkflowTest(unittest.TestCase):
         self.assertIn("./gradlew :app-android:assembleDebug", self.text)
         self.assertNotIn(":app:assembleDebug", self.text.replace(":app-android:assembleDebug", ""))
 
-        uploaded = re.search(r"^          path: (\S+)$", self.text, re.MULTILINE)
+        upload_step = self.text.split("- name: Upload APK artifact", 1)[1]
+        uploaded = re.search(r"^          path: (\S+)$", upload_step, re.MULTILINE)
         self.assertIsNotNone(uploaded, "the upload step must name an artifact path")
         path = uploaded.group(1)
         module = path.split("/", 1)[0]
