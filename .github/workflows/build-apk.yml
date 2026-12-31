@@ -42,6 +42,14 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      - name: Cache Robolectric artifacts
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-${{ hashFiles('app-android/build.gradle.kts', 'app-android/src/test/**/*.kt') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-
+
       - uses: actions/setup-python@v6
         with:
           python-version: '3.x'

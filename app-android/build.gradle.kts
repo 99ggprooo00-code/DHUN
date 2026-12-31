@@ -169,6 +169,16 @@ dependencies {
     testImplementation("androidx.test.ext:junit:1.2.1")
 }
 
+tasks.withType<Test>().configureEach {
+    // Robolectric downloads android-all-instrumented jars at test runtime.
+    // repo1.maven.org can rate-limit shared CI runners; use Google's Maven
+    // Central mirror. Robolectric still validates the downloaded SHA-512s.
+    systemProperty(
+        "robolectric.dependency.repo.url",
+        "https://maven-central.storage-download.googleapis.com/maven2/",
+    )
+}
+
 // ---------------------------------------------------------------------------
 // PACKAGING EXECUTION COUPLING — keep this block.
 //
